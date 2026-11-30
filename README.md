@@ -19,10 +19,11 @@
 | 值班 | `/grant` | `round, station, op, liters` | `complete`、`pending_delivery` 或预算不足 `denied`。待确认金额仍占预算 |
 | 台站 | `/queue` | `round, station, order, bed, limit` | 固定领单回执 `queued` |
 | 台站 | `/order` | `round, station, order` | 当前排队或已开状态与原单 |
-| 台站 | `/begin` | `round, station, order, op` | `opened` 和原上限，或 `denied` 与原因 |
+| 台站 | `/begin` | `round, station, order, op`（可选 `reuse` 布尔） | `opened` 和原上限，或 `denied` 与原因。`reuse=true` 开混用单，见 RECLAIM.md |
 | 台站 | `/meter` | `round, station, run, op, liters` | `dispensed`、本笔量、累计量、单内原序和剩余承诺，或 `denied` 与原因 |
 | 台站 | `/stop` | `round, station, run, op` | `stopped`、实际总用量和释放量，或 `denied` 与原因 |
-| 台站 | `/allowance` | `round, station` | 净入账、已出水、剩余承诺和可开量 |
+| 台站 | `/reclaim` | `round, station, op, meter_op, liters` | 凭同班普通计量登记回收，回执 `reclaimed`。详见 RECLAIM.md |
+| 台站 | `/allowance` | `round, station` | 净入账、已出水、剩余承诺和可开量；回用班另列口径与可用回流水 |
 | 值班 | `/transfer` | `round, source, target, op, liters` | `pending_source`、`denied`、`pending_delivery` 或 `complete`，保留能确认的原依据 |
 | 值班 | `/lookup` | `round, op` | 持久的退拨当前状态，纯查询。用原 `/transfer` 请求续办 |
 | 值班 | `/closeout` | `round, op` | `sealed` 固定件或 `not_ready` 与原因。同封班号可续办 |

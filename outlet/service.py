@@ -1,6 +1,10 @@
 from allocation import receipts
 from outlet import balances, queue, reporting, returns
 from outlet.admission import begin_order
+from reclaim.admission import begin_mixed_order
+from reclaim.locks import SCHEMA as LOCKS_SCHEMA
+from reclaim.metering import meter_mixed_run
+from reclaim.registration import SCHEMA as RECLAIM_SCHEMA, reclaim_water
 from rounds.beds import require_station
 from rounds.capacity import parse_liters
 from rounds.http import fields, make_server
@@ -24,6 +28,7 @@ PUBLIC_FIELDS = {
     '/begin': 'round station order op',
     '/meter': 'round station run op liters',
     '/stop': 'round station run op',
+    '/reclaim': 'round station op meter_op liters',
 }
 SNAPSHOT_ROUTES = {
     '/_/prepare-close': reporting.prepare_close_snapshot,
@@ -54,11 +59,21 @@ def _found(result, code):
     return result
 
 
+def _begin_fields(body):
+    if not isinstance(body, dict) or set(body) not in (set('round station order op'.split()),
+                                                       set('round station order op reuse'.split())):
+        raise ApiError(400, 'invalid_fields')
+    if 'reuse' in body and type(body['reuse']) is not bool:
+        raise ApiError(400, 'invalid_fields')
+    return body
+
+
 class OutletService:
     def __init__(self, database, station):
         self.database = database
         self.station = identifier(station)
-        install(database, SCHEMA, receipts.SCHEMA, queue.SCHEMA, runs.SCHEMA, history.SCHEMA, reporting.SCHEMA)
+        install(database, SCHEMA, receipts.SCHEMA, queue.SCHEMA, runs.SCHEMA, history.SCHEMA, reporting.SCHEMA,
+                RECLAIM_SCHEMA, LOCKS_SCHEMA)
 
     def dispatch(self, route, body):
         with transaction(self.database) as connection:
@@ -66,7 +81,10 @@ class OutletService:
                 return self._internal(connection, route, body)
             if route not in PUBLIC_FIELDS:
                 raise ApiError(404, 'route_not_found')
-            request = fields(body, PUBLIC_FIELDS[route])
+            if route == '/begin':
+                request = _begin_fields(body)
+            else:
+                request = fields(body, PUBLIC_FIELDS[route])
             round_id, definition = self._scope(connection, request['round'], request['station'])
 
             def writable():
@@ -78,8 +96,19 @@ class OutletService:
                 return queue.enqueue_order(connection, request, definition['beds'], writable)
             if route == '/order':
                 return queue.read_order(connection, round_id, request['order'])
-            operations = {'/begin': begin_order, '/meter': meter_run, '/stop': stop_run}
-            return operations[route](connection, request, writable)
+            if route == '/reclaim':
+                return reclaim_water(connection, request, writable)
+            if route == '/begin':
+                if request.get('reuse') is True:
+                    return begin_mixed_order(connection, request, writable)
+                return begin_order(connection, request, writable)
+            if route == '/meter':
+                parse_liters(request['liters'])
+                run = runs.read_run(connection, round_id, identifier(request['run']))
+                if run.mixed:
+                    return meter_mixed_run(connection, request, writable)
+                return meter_run(connection, request, writable)
+            return stop_run(connection, request, writable)
 
     def _scope(self, connection, round_id, addressed_station):
         round_id = identifier(round_id)

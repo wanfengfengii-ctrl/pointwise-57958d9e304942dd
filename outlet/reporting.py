@@ -1,4 +1,5 @@
 from outlet.balances import list_credits, list_return_debits, read_allowance
+from reclaim.registration import list_reclaims, read_reclaim_receipt
 from rounds.storage import ApiError, decode, encode
 from watering.history import list_run_events
 from watering.runs import list_active_runs, list_runs
@@ -22,6 +23,10 @@ def require_station_writable(connection, round_id):
     row = _preparation(connection, round_id)
     if row is not None and row['snapshot'] is not None:
         raise ApiError(409, 'round_frozen')
+
+
+def read_reclaim_result(connection, round_id, reclaim_op):
+    return read_reclaim_receipt(connection, round_id, reclaim_op)[1]
 
 
 def read_close_snapshot(connection, request):
@@ -56,10 +61,13 @@ def prepare_close_snapshot(connection, request):
     runs = []
     for run in list_runs(connection, round_id):
         runs.append({'run': run.run, 'order': run.order, 'bed': run.bed, 'limit': run.limit,
+                     'mixed': run.mixed, 'policy': run.policy,
                      'events': list_run_events(connection, round_id, run.run),
                      'stop': read_stop_receipt(connection, round_id, run.stop_op)})
     snapshot = {**request, 'status': 'ready', 'allowance': read_allowance(connection, round_id),
                 'credits': list_credits(connection, round_id), 'returns': list_return_debits(connection, round_id),
+                'reclaims': [read_reclaim_result(connection, round_id, item['reclaim_op'])
+                             for item in list_reclaims(connection, round_id)],
                 'runs': runs}
     _store(connection, request, encode(snapshot))
     return snapshot

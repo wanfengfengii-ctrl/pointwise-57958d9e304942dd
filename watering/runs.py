@@ -22,14 +22,20 @@ class WateringRun:
     bed: str
     limit: int
     stop_op: str | None = None
+    mixed: bool = False
+    policy: str | None = None
 
 
 def _from_row(row):
-    return WateringRun(row['round_id'], row['run'], **decode(row['specification']), stop_op=row['stop_op'])
+    specification = decode(row['specification'])
+    return WateringRun(row['round_id'], row['run'], **specification, stop_op=row['stop_op'])
 
 
-def create_run(connection, round_id, station, order, run):
+def create_run(connection, round_id, station, order, run, *, mixed=False, policy=None):
     specification = {'station': station, 'order': order['order'], 'bed': order['bed'], 'limit': order['limit']}
+    if mixed:
+        specification['mixed'] = True
+        specification['policy'] = policy
     connection.execute('INSERT INTO runs (round_id, run, specification) VALUES (?, ?, ?)',
                        (round_id, run, encode(specification)))
     return read_run(connection, round_id, run)

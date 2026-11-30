@@ -1,9 +1,10 @@
 from allocation.receipts import (list_original_receipts, match_original_request, read_original_receipt,
                                  store_original_receipt)
+from reclaim import ledger
+from reclaim.policy import ACTIVE_POLICY
 from rounds.capacity import parse_liters
 from rounds.http import fields
 from rounds.storage import ApiError, identifier
-from watering.history import summarize_station_runs
 
 
 def check_credit(credit):
@@ -39,8 +40,13 @@ def read_allowance(connection, round_id):
     credited = sum(item['credit']['liters'] for item in list_credits(connection, round_id))
     returned = sum(item['debited'] for item in list_return_debits(connection, round_id))
     net = credited - returned
-    usage = summarize_station_runs(connection, round_id)
-    return {'net': net, **usage, 'available': net - usage['dispensed'] - usage['committed']}
+    dispensed, committed = ledger.summarize_fresh(connection, round_id)
+    allowance = {'net': net, 'dispensed': dispensed, 'committed': committed,
+                 'available': net - ledger.fresh_debit(connection, round_id)}
+    if ledger.has_reclaim_activity(connection, round_id):
+        allowance['policy'] = ACTIVE_POLICY
+        allowance['reclaimed_available'] = ledger.reclaimed_available_liters(connection, round_id)
+    return allowance
 
 
 def apply_credit(connection, credit, writable):
